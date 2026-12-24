@@ -69,8 +69,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             shellcheck \
             python3-yaml
-          pipx install actionlint || true
-          $HOME/.local/bin/actionlint --version || true
+          pipx install actionlint-py
+          actionlint --version
 
       - name: shellcheck
         run: |
@@ -93,7 +93,7 @@ jobs:
 
       - name: actionlint
         if: hashFiles('.github/workflows/*.yml') != ''
-        run: $HOME/.local/bin/actionlint -color
+        run: actionlint -color
 
   # ---------------------------------------------------------------------------
   # 2. Test.
@@ -104,7 +104,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: ['20', '22']
+        node: ['22', '24']   # package.json: >= 22.5
     steps:
       - uses: actions/checkout@v4
 
@@ -327,8 +327,7 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     steps:
+      # actions/dependency-review-action needs the repository's dependency graph, which is
+      # off here. npm audit asks the same question of the lock file.
       - uses: actions/checkout@v4
-      - uses: actions/dependency-review-action@v4
-        with:
-          fail-on-severity: high
-          comment-summary-in-pr: always
+      - run: npm audit --audit-level=high

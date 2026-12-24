@@ -37,13 +37,9 @@ import { OtaChecker } from './ota-checker';
 // SNAP_VERSION. The qilt-core bash shim also re-exports QUILT_SOCK
 // and friends for the rare case the daemon is run outside a snap.
 // ---------------------------------------------------------------------------
-const SNAP          = process.env.SNAP          ?? path.resolve(__dirname, '..');
-const SNAP_NAME     = process.env.SNAP_NAME     ?? 'quilt-core';
-const SNAP_DATA     = process.env.SNAP_DATA     ?? path.join(os.homedir(), '.quilt');
 const SNAP_COMMON   = process.env.SNAP_COMMON   ?? path.join(os.homedir(), '.quilt-common');
 const QUILT_SOCK    = process.env.QUILT_SOCK    ?? path.join(SNAP_COMMON, 'run', 'quilt-core.sock');
 const QUILT_STATE   = process.env.QUILT_STATE   ?? path.join(SNAP_COMMON, 'state', 'state.db');
-const QUILT_LOG     = process.env.QUILT_LOG     ?? path.join(SNAP_COMMON, 'log',   'quilt-core.log');
 const QUILT_VERSION = process.env.QUILT_VERSION ?? process.env.SNAP_VERSION ?? 'dev';
 const QUILT_REV     = process.env.QUILT_REVISION ?? process.env.SNAP_REVISION ?? '0';
 
@@ -93,12 +89,10 @@ interface RpcRequest {
 }
 interface RpcResponseOk  { id: string; ok: true;  result: unknown }
 interface RpcResponseErr { id: string; ok: false; error: { code: number; message: string; details?: unknown } }
-type RpcResponse = RpcResponseOk | RpcResponseErr;
 
 const ERR_INTERNAL     = -1;
 const ERR_BAD_REQUEST  = -2;
 const ERR_NOT_FOUND    = -3;
-const ERR_UNAUTHORIZED = -4;
 const ERR_CONFLICT     = -5;
 
 function errResponse(id: string, code: number, message: string, details?: unknown): RpcResponseErr {
@@ -164,6 +158,9 @@ export class Daemon extends EventEmitter {
       try { fs.unlinkSync(QUILT_SOCK); } catch { /* ignore */ }
       try { fs.unlinkSync(PIDFILE);     } catch { /* ignore */ }
     });
+
+    // The install hook seeds the state; outside a snap nobody has. init() is idempotent.
+    this.state.init();
 
     // Load config from the persisted JSON file, if any.
     this.reloadConfig();
@@ -355,6 +352,10 @@ export class Daemon extends EventEmitter {
     const cell = new CellProcess(id, cmd, args, env);
     this.cells.set(id, cell);
     cell.start();
+    if (cell.pid === 0) {
+      this.cells.delete(id);
+      throw new Error(`cannot start ${id}: could not run '${cmd}'`);
+    }
     const rec: CellRecord = {
       id, command: cmd, args, env,
       pid: cell.pid, status: 'running',
@@ -374,7 +375,7 @@ export class Daemon extends EventEmitter {
     return { ok: true };
   }
 
-  private async cellRestart(id: string): Promise<{ ok: true }> {
+  private async cellRestart(id: string): Promise<CellRecord> {
     await this.cellStop(id);
     const rec = this.state.getCell(id);
     if (!rec) throw Object.assign(new Error(`cell not found: ${id}`), { code: ERR_NOT_FOUND });
@@ -525,7 +526,12 @@ class CellProcess {
       detached: false,
     });
     this.pid     = this.proc.pid ?? 0;
-    this.status  = 'running';
+    this.status  = this.pid > 0 ? 'running' : 'failed';
+    // Without a listener, a command that isn't there would take the daemon down with it.
+    this.proc.on('error', (e) => {
+      this.push(e.message);
+      if (this.pid === 0) this.status = 'failed';
+    });
     this.proc.stdout?.on('data', (c: Buffer) => this.push(c.toString('utf8')));
     this.proc.stderr?.on('data', (c: Buffer) => this.push(c.toString('utf8')));
     this.proc.on('exit', (code, signal) => {
@@ -586,6 +592,23 @@ interface DaemonConfig {
 // `node daemon.js init`       — first-time DB seed (called by the install hook).
 // `node daemon.js configcheck`— one-shot doctor probe (called by snapd timer).
 // ---------------------------------------------------------------------------
+/** The running daemon's own answer, or null when nobody is listening. */
+function askDoctor(): Promise<{ ok: boolean; checks: unknown[] } | null> {
+  return new Promise((resolve) => {
+    const sock = net.connect(QUILT_SOCK);
+    let buf = '';
+    sock.on('connect', () => sock.write(JSON.stringify({ id: 'configcheck', method: 'doctor' }) + '\n'));
+    sock.setTimeout(5_000, () => { sock.destroy(); resolve({ ok: false, checks: [{ name: 'socket', ok: false, detail: 'no answer' }] }); });
+    sock.on('error', () => resolve(null));
+    sock.on('data', (c) => {
+      buf += c.toString('utf8');
+      if (!buf.includes('\n')) return;
+      sock.destroy();
+      resolve((JSON.parse(buf) as { result: { ok: boolean; checks: unknown[] } }).result);
+    });
+  });
+}
+
 async function main(): Promise<void> {
   const sub = process.argv[2] ?? 'daemon';
 
@@ -599,11 +622,15 @@ async function main(): Promise<void> {
   }
 
   if (sub === 'configcheck') {
-    const d = new Daemon();
-    await d.start();
-    const r = d['doctor']() as { ok: boolean; checks: unknown[] };
+    // Ask the daemon that is running. Starting a second one would take its socket.
+    let r = await askDoctor();
+    if (!r) {
+      const d = new Daemon();
+      await d.start();
+      r = d['doctor']() as { ok: boolean; checks: unknown[] };
+      await d.stop();
+    }
     info('configcheck: ' + JSON.stringify(r));
-    await d.stop();
     process.exit(r.ok ? 0 : 1);
   }
 

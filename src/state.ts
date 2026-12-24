@@ -342,9 +342,9 @@ export class State {
     try {
       // eslint-disable-next-line @typescript-eslint/no-require-imports
       const mod = require('better-sqlite3') as new (p: string) => DatabaseHandle;
-      this.db = mod(this.dbPath);
+      this.db = new mod(this.dbPath);
       return this.db;
-    } catch (e) {
+    } catch {
       throw new Error(
         'no SQLite backend available; install better-sqlite3 ' +
         'or run on Node ≥ 22.5 which has node:sqlite built in'
