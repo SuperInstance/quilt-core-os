@@ -69,8 +69,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             shellcheck \
             python3-yaml
-          pipx install actionlint || true
-          $HOME/.local/bin/actionlint --version || true
+          pipx install actionlint-py
+          $HOME/.local/bin/actionlint --version
 
       - name: shellcheck
         run: |
@@ -327,8 +327,7 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     steps:
+      # actions/dependency-review-action needs the repository's dependency graph, which is
+      # off here. npm audit asks the same question of the lock file.
       - uses: actions/checkout@v4
-      - uses: actions/dependency-review-action@v4
-        with:
-          fail-on-severity: high
-          comment-summary-in-pr: always
+      - run: npm audit --audit-level=high
