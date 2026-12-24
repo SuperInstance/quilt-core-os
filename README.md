@@ -22,6 +22,8 @@
 
 ---
 
+> **Status, honestly:** this is a design with a first draft of the daemon, snap recipe and scripts. No image has been released. The snap does not build yet (`snapcraft.yaml` runs `npm run compile`, which `package.json` does not define, and the TypeScript does not typecheck), and nothing here has been run on a Pi or a Jetson. The stories below describe what it is meant to do.
+
 ## ✦ Why this exists
 
 A customer in a remote oil field calls: "Your agent is down." You ask what happened. They don't know. They have a Raspberry Pi running your agent, and the last time someone looked at it, things were working. Now they're not.
@@ -73,7 +75,7 @@ The key insight: **decompose the device into layers**, where each layer is indep
 
 When something goes wrong, only one layer is affected. When you fix it, you only need to roll back that layer. The rest of the system keeps running.
 
-## ✦ Concrete proof
+## ✦ What it should do
 
 **1. Survive a power loss mid-update:**
 
@@ -140,35 +142,16 @@ sudo ubuntu-image snap quilt-core_1.0_amd64.model
 
 ## ✦ Try it right now
 
-**Raspberry Pi:**
-
-```bash
-# Download the pre-built image (Pi 4)
-wget https://github.com/SuperInstance/quilt-core-os/releases/latest/download/quilt-core-pi4.img
-
-# Flash to SD card
-sudo dd if=quilt-core-pi4.img of=/dev/sdX bs=4M status=progress
-
-# Insert SD card, power on
-# Connect: ssh quilt@<pi-ip>
-# Password: quilt (change on first login)
-```
-
-**Jetson:**
-
-```bash
-wget https://github.com/SuperInstance/quilt-core-os/releases/latest/download/quilt-core-jetson.img
-sudo dd if=quilt-core-jetson.img of=/dev/nvme0n1
-```
-
-**Build from source:**
+There is nothing to flash yet. To work on it:
 
 ```bash
 git clone https://github.com/SuperInstance/quilt-core-os
 cd quilt-core-os
-snapcraft
-sudo snap install --dangerous quilt-core_*.snap
+npm install --ignore-scripts
+npm run typecheck   # currently fails; that is the first thing to fix
 ```
+
+The recipes the build is meant to follow are in [`scripts/`](./scripts), [`gadget/`](./gadget) and [`docs/`](./docs).
 
 ## ✦ How it fits in the ecosystem
 
