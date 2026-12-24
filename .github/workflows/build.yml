@@ -70,7 +70,7 @@ jobs:
             shellcheck \
             python3-yaml
           pipx install actionlint-py
-          $HOME/.local/bin/actionlint --version
+          actionlint --version
 
       - name: shellcheck
         run: |
@@ -93,7 +93,7 @@ jobs:
 
       - name: actionlint
         if: hashFiles('.github/workflows/*.yml') != ''
-        run: $HOME/.local/bin/actionlint -color
+        run: actionlint -color
 
   # ---------------------------------------------------------------------------
   # 2. Test.
