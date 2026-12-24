@@ -22,7 +22,7 @@
 
 ---
 
-> **Status, honestly:** this is a design with a first draft of the daemon, snap recipe and scripts. No image has been released. The snap does not build yet (`snapcraft.yaml` runs `npm run compile`, which `package.json` does not define, and the TypeScript does not typecheck), and nothing here has been run on a Pi or a Jetson. The stories below describe what it is meant to do.
+> **Status, honestly:** this is a design with a first draft of the daemon, snap recipe and scripts. No image has been released. The daemon runs and is tested on an ordinary Linux machine (`npm test`: it starts, runs a cell, restarts it, stops it). The snap recipe has not been built, and nothing here has been run on a Pi or a Jetson. The stories below describe what it is meant to do.
 
 ## ✦ Why this exists
 
@@ -147,8 +147,9 @@ There is nothing to flash yet. To work on it:
 ```bash
 git clone https://github.com/SuperInstance/quilt-core-os
 cd quilt-core-os
-npm install --ignore-scripts
-npm run typecheck   # currently fails; that is the first thing to fix
+npm ci --ignore-scripts
+npm test            # Node 22.5 or newer
+node dist/daemon.js # the daemon itself; Ctrl-C to stop
 ```
 
 The recipes the build is meant to follow are in [`scripts/`](./scripts), [`gadget/`](./gadget) and [`docs/`](./docs).

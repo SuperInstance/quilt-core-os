@@ -37,13 +37,14 @@ parts:
     override-build: |
       set -e
       # Install the TypeScript daemon + its dependencies.
-      npm ci --omit=dev
-      npm run compile
+      # The compiler is a dev dependency: build first, then drop those.
+      npm ci --ignore-scripts
+      npm run build
+      npm prune --omit=dev --ignore-scripts
       mkdir -p $CRAFT_PART_INSTALL/opt/quilt-core
       cp -r dist/      $CRAFT_PART_INSTALL/opt/quilt-core/
       cp -r node_modules $CRAFT_PART_INSTALL/opt/quilt-core/
       cp package.json   $CRAFT_PART_INSTALL/opt/quilt-core/
-      cp -r src/assets  $CRAFT_PART_INSTALL/opt/quilt-core/assets
     stage-packages:
       - libsqlite3-0
       - ca-certificates

@@ -104,7 +104,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: ['20', '22']
+        node: ['22', '24']   # package.json: >= 22.5
     steps:
       - uses: actions/checkout@v4
 

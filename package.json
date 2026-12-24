@@ -18,7 +18,7 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "clean": "rm -rf dist",
-    "test": "node --test --import tsx test/*.test.ts 2>/dev/null || node --test test/*.test.js 2>/dev/null || echo 'no tests yet'",
+    "test": "npm run build && node --test test/*.test.js",
     "lint": "tsc --noEmit -p tsconfig.json && shellcheck snap/hooks/* snap/local-bin/* scripts/*.sh 2>/dev/null || true",
     "format": "prettier --check 'src/**/*.ts' '**/*.md' 2>/dev/null || echo 'prettier not installed'",
     "prepare": "npm run build"
