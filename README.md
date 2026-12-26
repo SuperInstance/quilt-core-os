@@ -12,6 +12,7 @@
   <a href="#concrete-proof">Concrete proof</a> •
   <a href="#real-world-scenarios">Scenarios</a> •
   <a href="#try-it-right-now">Try it</a> •
+  <a href="#naming">Naming</a> •
   <a href="#how-it-fits-in-the-ecosystem">Ecosystem</a>
 </p>
 
@@ -153,6 +154,29 @@ node dist/daemon.js # the daemon itself; Ctrl-C to stop
 ```
 
 The recipes the build is meant to follow are in [`scripts/`](./scripts), [`gadget/`](./gadget) and [`docs/`](./docs).
+
+## ✦ Naming
+
+Several things in this ecosystem are called "quilt something". They live in different registries and they do not collide — but the bare name `quilt-core` was taken on npm by another project, so this repo's npm package carries a more specific name.
+
+| What                         | Registry   | Name                                | Where                                                                                                                  |
+| ---------------------------- | ---------- | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Rust core cell library       | crates.io  | `quilt-core`                        | [crates.io/crates/quilt-core](https://crates.io/crates/quilt-core)                                                     |
+| Quilt core library           | npm        | `@superinstance/quilt-core`         | [npmjs.com/package/@superinstance/quilt-core](https://www.npmjs.com/package/@superinstance/quilt-core)                 |
+| **Edge runtime (this repo)** | npm        | `@superinstance/quilt-edge-runtime` | [npmjs.com/package/@superinstance/quilt-edge-runtime](https://www.npmjs.com/package/@superinstance/quilt-edge-runtime) |
+| The appliance                | snap store | `quilt-core`                        | [snapcraft.io/quilt-core](https://snapcraft.io/quilt-core)                                                             |
+| The command you type         | —          | `quilt-core`                        | installed by the snap and by the npm package                                                                           |
+
+Two rules explain the split:
+
+- **The npm package is scoped.** The unscoped `quilt-core` on npm belongs to an unrelated project, and `@superinstance/quilt-core` is already our own Quilt _library_ (from [SuperInstance/quilt](https://github.com/SuperInstance/quilt)), so this repo publishes as `@superinstance/quilt-edge-runtime`.
+- **The snap and the CLI keep the bare name.** Snap names must be lowercase and unscoped, and the command users type is `quilt-core` in both the snap and the npm package.
+
+The npm package is not on the registry yet. It is built and published from this repo when a release is tagged:
+
+```bash
+npm install @superinstance/quilt-edge-runtime
+```
 
 ## ✦ How it fits in the ecosystem
 

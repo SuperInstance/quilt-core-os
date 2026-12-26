@@ -1,5 +1,5 @@
 {
-  "name": "quilt-core",
+  "name": "@superinstance/quilt-edge-runtime",
   "version": "0.4.0",
   "description": "Quilt edge runtime — the TypeScript daemon that ships inside the quilt-core snap.",
   "main": "dist/daemon.js",

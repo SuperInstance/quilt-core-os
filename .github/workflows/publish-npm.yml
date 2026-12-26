@@ -1,0 +1,87 @@
+name: Publish to npm
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to publish (e.g. 0.4.0)'
+        required: true
+
+jobs:
+  npm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          registry-url: 'https://registry.npmjs.org'
+
+      # The registry token is a repository secret. Without it there is nothing
+      # to publish with, so the run reports that and skips rather than failing.
+      - name: Look for a registry token
+        id: token
+        env:
+          TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "No NPM_TOKEN secret on this repository; nothing to publish."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+
+      # The tag and the manifest have to agree, or the release would publish a
+      # version nobody asked for.
+      - name: Check the tag matches the manifest
+        if: steps.token.outputs.skip != 'true'
+        env:
+          WANTED: ${{ inputs.version }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          expected="${GITHUB_REF_NAME#v}"
+          if [ -n "$WANTED" ]; then
+            expected="$WANTED"
+          fi
+          if [ "$version" != "$expected" ]; then
+            echo "::error::tag $expected does not match package.json version $version"
+            exit 1
+          fi
+
+      # A tag can be pushed after the version was published by hand. Publishing
+      # it a second time would fail, so the step is skipped when the registry
+      # already has that version.
+      - name: Check whether the registry already has this version
+        id: published
+        if: steps.token.outputs.skip != 'true'
+        run: |
+          name=$(node -p "require('./package.json').name")
+          version=$(node -p "require('./package.json').version")
+          escaped=$(echo "$name" | sed 's|/|%2F|')
+          code=$(curl -s -o /dev/null -w "%{http_code}" "https://registry.npmjs.org/$escaped/$version")
+          if [ "$code" = "200" ]; then
+            echo "$name $version is already on npm; not publishing again."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+
+      - name: Install dependencies and build
+        if: steps.token.outputs.skip != 'true' && steps.published.outputs.skip != 'true'
+        run: |
+          npm ci
+          npm run build
+          test -f dist/daemon.js
+
+      - name: Publish to npm
+        if: steps.token.outputs.skip != 'true' && steps.published.outputs.skip != 'true'
+        run: npm publish --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+      # The release notes are the changelog a visitor reads, and they do not
+      # need a registry token, so this happens either way.
+      - name: Create the GitHub release
+        if: always()
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
