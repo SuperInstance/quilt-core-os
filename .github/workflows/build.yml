@@ -164,7 +164,14 @@ jobs:
           sudo usermod -aG lxd "$USER"
 
       - name: Build snap
-        run: ./scripts/build-snap.sh --arch=${{ matrix.arch }} --output=dist/
+        # The previous step adds the runner to the lxd group with usermod,
+        # but that only edits /etc/group: it does not change the
+        # supplementary groups of the already-running runner process, so
+        # snapcraft could not reach the LXD socket ("LXD requires
+        # additional permissions. Recommended resolution: Ensure that the
+        # user is in the 'lxd' group."). sg re-execs the command with the
+        # group actually applied.
+        run: sg lxd -c "./scripts/build-snap.sh --arch=${{ matrix.arch }} --output=dist/"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
