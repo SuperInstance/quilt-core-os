@@ -1,4 +1,8 @@
 name: quilt-core
+# Snapcraft 9.3.0 refuses to package a project with no version field
+# ("Project field 'version' was not set.").  Keep it in step with
+# package.json; scripts/build-snap.sh reads ^version: from this file.
+version: "0.4.0"
 base: core24
 adopt-info: quilt-core
 
