@@ -198,10 +198,14 @@ environment:
 # ---------------------------------------------------------------------------
 # Assumptions: the gadget snap must provide the kernel + bootloader.
 # These are documented in gadget/{pi4,pi5,jetson}.yaml in this repo.
+#
+# This was written as an `assumptions:` mapping
+# (command-chain: ['bin/hooks-pre'], system-backup: true). snapcraft 9.3.0
+# has no `assumptions` key in snapcraft.yaml and rejects it as an extra
+# input, so the values are kept here as a comment rather than translated
+# into `assumes:`, which would change what the host must support before
+# snapd will install the snap.
 # ---------------------------------------------------------------------------
-assumptions:
-  command-chain: ['bin/hooks-pre']
-  system-backup: true
 
 # ---------------------------------------------------------------------------
 # Slots: expose the unix socket to other snaps (e.g. quilt-fleet
@@ -217,22 +221,20 @@ slots:
 
 # ---------------------------------------------------------------------------
 # Extra metadata that the snap store uses for ranking.
+#
+# snapcraft 9.3.0 has no `keywords` or `license-agreement` key in
+# snapcraft.yaml and rejects both as extra inputs. Store keywords are set
+# in the store listing, not here, and `license:` above already states
+# Apache-2.0. The previous values are kept in this comment:
+#   keywords: [iot, edge, ai, immutable, ubuntu-core, quilt, snap, rollback]
+#   license-agreement: https://www.apache.org/licenses/LICENSE-2.0
 # ---------------------------------------------------------------------------
-keywords:
-  - iot
-  - edge
-  - ai
-  - immutable
-  - ubuntu-core
-  - quilt
-  - snap
-  - rollback
 
-license-agreement: https://www.apache.org/licenses/LICENSE-2.0
+# `contact` must be a string or a list of strings in snapcraft 9.3.0; the
+# old name/email/url mapping is rejected.
 contact:
-  name: SuperInstance
-  email: ops@superinstance.io
-  url: https://superinstance.io
+  - ops@superinstance.io
+  - https://superinstance.io
 website: https://github.com/SuperInstance/quilt-core-os
 source-code: https://github.com/SuperInstance/quilt-core-os
 issues: https://github.com/SuperInstance/quilt-core-os/issues
