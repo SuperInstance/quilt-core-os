@@ -188,6 +188,13 @@ jobs:
           sudo lxc network show lxdbr0 | head -40
           sudo usermod -aG lxd "$USER"
 
+      - name: Stage the Node runtime
+        # The snap has to carry its own Node: the base's nodejs is a
+        # build package and never reaches the runtime, and the daemon
+        # needs node >= 22.5 for the built-in node:sqlite module.
+        # scripts/stage-node.sh pins the version and the SHA256.
+        run: ./scripts/stage-node.sh ${{ matrix.arch }}
+
       - name: Build snap
         # The previous step adds the runner to the lxd group with usermod,
         # but that only edits /etc/group: it does not change the

@@ -60,6 +60,9 @@ coverage/
 .envrc
 
 # ---------- snapcraft + ubuntu-image ----------------------------------------
+# The Node runtime the snap ships: staged by scripts/stage-node.sh, never
+# committed (it is a 130 MB unpacked tree).
+node-runtime/
 *.snap
 *.snap.keep
 *.assert

@@ -39,7 +39,16 @@ export QUILT_LOG="${QUILT_LOG:-$SNAP_COMMON/log/quilt-core.log}"
 export QUILT_CACHE="${QUILT_CACHE:-$SNAP_COMMON/cache}"
 export NODE_PATH="${NODE_PATH:-$SNAP/opt/quilt-core/node_modules}"
 export NODE_ENV="${NODE_ENV:-production}"
-export PATH="$SNAP/bin:$SNAP/usr/bin:$SNAP/opt/quilt-core/node_modules/.bin:${PATH:-}"
+export PATH="$SNAP/opt/node/bin:$SNAP/bin:$SNAP/usr/bin:$SNAP/opt/quilt-core/node_modules/.bin:${PATH:-}"
+
+# The Node the snap ships.  The snap stages it at opt/node/bin/node
+# (scripts/stage-node.sh pins the version and the SHA256); outside a
+# snap, fall back to whatever node is on PATH.
+if [[ -x "$SNAP/opt/node/bin/node" ]]; then
+  NODE_BIN="$SNAP/opt/node/bin/node"
+else
+  NODE_BIN="node"
+fi
 
 DAEMON_JS="$SNAP/opt/quilt-core/dist/daemon.js"
 CLI_JS="$SNAP/opt/quilt-core/dist/cli.js"
@@ -78,7 +87,7 @@ quilt-core ${SNAP_VERSION:-dev} (snap revision ${SNAP_REVISION:-local})
   socket  : $QUILT_SOCK
   state   : $QUILT_STATE
   log     : $QUILT_LOG
-  node    : $(node --version 2>/dev/null || echo 'unknown')
+  node    : $("$NODE_BIN" --version 2>/dev/null || echo 'unknown')
   confinement: strict
 EOF
 }
@@ -110,7 +119,7 @@ require_layout() {
 # Argument parsing — keep it POSIX; no getopts loops with state.
 # ---------------------------------------------------------------------------
 if [[ $# -eq 0 ]]; then
-  exec node "$CLI_JS" --help
+  exec "$NODE_BIN" "$CLI_JS" --help
 fi
 
 # Special cases that don't need the daemon.
@@ -118,11 +127,11 @@ case "$1" in
   --version|-v|version)
     print_version; exit 0 ;;
   --help|-h|help)
-    exec node "$CLI_JS" --help ;;
+    exec "$NODE_BIN" "$CLI_JS" --help ;;
   init)
     shift
     log_to_journal info "init invoked (uid=$(id -u))"
-    exec node "$DAEMON_JS" init "$@"
+    exec "$NODE_BIN" "$DAEMON_JS" init "$@"
     ;;
 esac
 
@@ -134,23 +143,23 @@ case "$1" in
     shift
     # Foreground, no daemonization: snapd owns the lifecycle.
     log_to_journal info "daemon starting (snap rev ${SNAP_REVISION:-local})"
-    exec node "$DAEMON_JS" daemon "$@"
+    exec "$NODE_BIN" "$DAEMON_JS" daemon "$@"
     ;;
   configcheck)
     # One-shot config validator (used by the oneshot timer service).
-    exec node "$DAEMON_JS" configcheck
+    exec "$NODE_BIN" "$DAEMON_JS" configcheck
     ;;
   status)
     wait_for_socket 30 || die "daemon socket not present at $QUILT_SOCK"
-    exec node "$CLI_JS" status "$@"
+    exec "$NODE_BIN" "$CLI_JS" status "$@"
     ;;
   cell|fleet|ota|config|logs|doctor)
     wait_for_socket 30 || die "daemon socket not present at $QUILT_SOCK"
-    exec node "$CLI_JS" "$@"
+    exec "$NODE_BIN" "$CLI_JS" "$@"
     ;;
   *)
     # Fall through: let the CLI handle the error and print usage.
     wait_for_socket 5 || true
-    exec node "$CLI_JS" "$@"
+    exec "$NODE_BIN" "$CLI_JS" "$@"
     ;;
 esac

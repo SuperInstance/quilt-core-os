@@ -1,4 +1,7 @@
 name: quilt-core
+# Without a title the linter warns "Metadata field 'title' is missing
+# or empty", and the store listing has nowhere to put the name.
+title: Quilt Core
 # Snapcraft 9.3.0 refuses to package a project with no version field
 # ("Project field 'version' was not set.").  Keep it in step with
 # package.json; scripts/build-snap.sh reads ^version: from this file.
@@ -60,6 +63,30 @@ compression: lzo
 # Build-time metadata
 # ---------------------------------------------------------------------------
 parts:
+  # ---------------------------------------------------------------------------
+  # The Node runtime the snap ships.
+  #
+  # The base (core24) offers nodejs 18.19.1 as a *build* package, and a
+  # build package never reaches the runtime -- so the snap was shipping
+  # without a JavaScript runtime at all, and every app in it would have
+  # died with "node: not found".  package.json asks for node >= 22.5.0
+  # because src/state.ts uses the built-in node:sqlite module, so the
+  # snap cannot make do with the base's 18.
+  #
+  # scripts/stage-node.sh downloads the archive for the architecture
+  # being built -- pinned by version and SHA256 -- and unpacks it into
+  # node-runtime/ before the build starts.  This part only stages it.
+  node-runtime:
+    plugin: dump
+    source: node-runtime/
+    organize:
+      '*': opt/node/
+    stage-packages:
+      # node links against libstdc++; the base carries libc and
+      # libgcc_s, but libstdc++ is not guaranteed to be in the base
+      # image, so the snap carries it.
+      - libstdc++6
+
   quilt-core:
     plugin: nil
     source: .
@@ -78,7 +105,13 @@ parts:
       cp -r node_modules $CRAFT_PART_INSTALL/opt/quilt-core/
       cp package.json   $CRAFT_PART_INSTALL/opt/quilt-core/
     stage-packages:
-      - libsqlite3-0
+      # libsqlite3-0 used to be staged here, and the linter said so:
+      #   "library: libsqlite3.so.0: unused library"
+      # Nothing in the snap links it.  The state store uses the built-in
+      # node:sqlite module (Node >= 22.5), which carries SQLite inside
+      # the node binary, and the better-sqlite3 fallback is never built
+      # (npm ci runs with --ignore-scripts), so there is no .node addon
+      # to link against it either.
       - ca-certificates
       - openssl
 
@@ -159,7 +192,13 @@ apps:
       QUILT_VERSION: $SNAP_VERSION
       QUILT_REVISION: $SNAP_REVISION
 
-  quilt-core.cli:
+  # Snapcraft 9.3.0 validates app names and refuses dots:
+  #   invalid definition of application "quilt-core.cli": cannot have
+  #   "quilt-core.cli" as app name - use letters, digits, and dash as
+  # separator
+  # The dash forms below are the same two commands under names snapd
+  # accepts.
+  quilt-core-cli:
     command: bin/quilt-core
     # The CLI is the same binary but invoked without `daemon` subcommand.
     # Users run `quilt-core status`, `quilt-core init`, etc.
@@ -174,7 +213,7 @@ apps:
       - log-observe
 
   # One-shot helper invoked by the configure hook.
-  quilt-core.configcheck:
+  quilt-core-configcheck:
     command: bin/quilt-core configcheck
     daemon: oneshot
     timer: 1d
@@ -234,7 +273,9 @@ system-usernames:
 # ---------------------------------------------------------------------------
 environment:
   LC_ALL: C.UTF-8
-  PATH: $PATH:$SNAP/bin:$SNAP/usr/bin
+  # opt/node/bin first: the Node the snap ships is the one that runs the
+  # daemon, and it is the one with node:sqlite.
+  PATH: $SNAP/opt/node/bin:$SNAP/bin:$SNAP/usr/bin:$PATH
 
 # ---------------------------------------------------------------------------
 # Assumptions: the gadget snap must provide the kernel + bootloader.

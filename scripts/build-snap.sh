@@ -126,7 +126,27 @@ chmod 0755 "$REPO_ROOT"/snap/local-bin/* 2>/dev/null || true
 ok "hooks chmod ok"
 
 # ---------------------------------------------------------------------------
-# Step 3. Build the snap with snapcraft.
+# Step 3. Stage the Node runtime the snap ships.
+#
+# The snap has to carry its own Node: the base (core24) offers nodejs
+# 18.19.1 as a build package, and a build package never reaches the
+# runtime.  scripts/stage-node.sh pins the version and the SHA256.
+log "staging the node runtime"
+
+STAGE_ARCH="$ARCH"
+if [[ -z "$STAGE_ARCH" ]]; then
+  case "$(uname -m)" in
+    x86_64)  STAGE_ARCH=amd64 ;;
+    aarch64) STAGE_ARCH=arm64 ;;
+    armv7l)  STAGE_ARCH=armhf ;;
+    *)       STAGE_ARCH=amd64 ;;
+  esac
+fi
+
+"$REPO_ROOT/scripts/stage-node.sh" "$STAGE_ARCH" "$REPO_ROOT/node-runtime" \
+  || die "could not stage the node runtime"
+
+# Step 4. Build the snap with snapcraft.
 # ---------------------------------------------------------------------------
 if [[ $SKIP_BUILD -eq 1 ]]; then
   ok "skipping snapcraft build (--no-build)"
@@ -144,7 +164,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# Step 4. Move the .snap into the output directory.
+# Step 5. Move the .snap into the output directory.
 # ---------------------------------------------------------------------------
 mkdir -p "$OUTPUT_DIR"
 shopt -s nullglob
