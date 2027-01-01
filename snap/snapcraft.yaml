@@ -1,6 +1,28 @@
 name: quilt-core
 base: core24
 adopt-info: quilt-core
+
+# ---------------------------------------------------------------------------
+# Platforms (the core24+ key; `architectures` is the core22 spelling).
+#
+# Without this block snapcraft 9.3.0 cannot even generate the project for
+# an architecture that differs from the build host -- it aborts with
+#   "Cannot generate a project that builds on amd64 and builds for arm64"
+# (craft_application/services/project.py, raised while looking for a
+# platform whose build-on contains the host arch and whose build-for
+# contains the requested arch).  The CI runner is amd64, so every target is
+# built on amd64 and built for the target architecture.
+# ---------------------------------------------------------------------------
+platforms:
+  amd64:
+    build-on: [amd64]
+    build-for: [amd64]
+  arm64:
+    build-on: [amd64]
+    build-for: [arm64]
+  armhf:
+    build-on: [amd64]
+    build-for: [armhf]
 summary: Quilt edge runtime — immutable, atomic, un-brickable.
 description: |
   Quilt is an edge-AI runtime that turns a Raspberry Pi, Jetson, or
