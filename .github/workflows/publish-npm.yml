@@ -32,6 +32,7 @@ jobs:
           if [ -z "$TOKEN" ]; then
             echo "No NPM_TOKEN secret on this repository; nothing to publish."
             echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
 
       # The tag and the manifest have to agree, or the release would publish a
       # version nobody asked for.
@@ -59,11 +60,12 @@ jobs:
         run: |
           name=$(node -p "require('./package.json').name")
           version=$(node -p "require('./package.json').version")
-          escaped=$(echo "$name" | sed 's|/|%2F|')
+          escaped=${name//\//%2F}
           code=$(curl -s -o /dev/null -w "%{http_code}" "https://registry.npmjs.org/$escaped/$version")
           if [ "$code" = "200" ]; then
             echo "$name $version is already on npm; not publishing again."
             echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Install dependencies and build
         if: steps.token.outputs.skip != 'true' && steps.published.outputs.skip != 'true'
