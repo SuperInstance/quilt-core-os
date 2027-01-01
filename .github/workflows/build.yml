@@ -150,8 +150,12 @@ jobs:
 
       - name: Install snapcraft
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends snapcraft
+          # snapcraft is not in the Ubuntu 24.04 (noble) apt archive, so
+          # "apt-get install snapcraft" dies with
+          #   E: Unable to locate package snapcraft
+          # It ships as a classic snap instead, which is the same install
+          # the publish-edge and publish-stable jobs in this file already use.
+          sudo snap install snapcraft --classic
 
       - name: Setup LXD
         run: |
