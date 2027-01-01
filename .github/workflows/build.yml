@@ -60,7 +60,7 @@ jobs:
     name: lint
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
 
       - name: Install linters
@@ -106,10 +106,10 @@ jobs:
       matrix:
         node: ['22', '24']   # package.json: >= 22.5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node }}
           cache: npm
@@ -146,24 +146,67 @@ jobs:
           - arch: armhf
             lxd-image: ubuntu/24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install snapcraft
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends snapcraft
+          # snapcraft is not in the Ubuntu 24.04 (noble) apt archive, so
+          # "apt-get install snapcraft" dies with
+          #   E: Unable to locate package snapcraft
+          # It ships as a classic snap instead, which is the same install
+          # the publish-edge and publish-stable jobs in this file already use.
+          sudo snap install snapcraft --classic
 
       - name: Setup LXD
         run: |
           sudo snap install lxd
           sudo lxd init --auto
+          # GitHub's runner images ship with Docker, and Docker sets the
+          # FORWARD chain policy to DROP.  LXD's bridge NAT is subject to
+          # that policy, so the instance comes up with no outbound
+          # connectivity: apt-get update inside it fails and craft-providers
+          # reports "A network related operation failed in a context of no
+          # network access" (craft_providers/base.py, NetworkError).
+          # The LXD docs name this exact interaction under "Prevent issues
+          # with LXD and Docker" (howto/network_bridge_firewalld) and the
+          # fix is to accept forwarding again; canonical/action-build#42 is
+          # the upstream report of the same symptom on the same runner
+          # images.
+          sudo iptables -P FORWARD ACCEPT
+          # Best effort: give the bridge explicit upstream resolvers so the
+          # instance does not depend on the runner's resolver list.
+          # lxc takes key=value pairs. "dns.nameservers 8.8.8.8 1.1.1.1"
+          # is parsed as a key with no value and the command aborts with
+          #   "Error: Invalid key=value configuration: dns.nameservers"
+          sudo lxc network set lxdbr0 dns.mode=managed || echo "note: dns.mode not settable"
+          sudo lxc network set lxdbr0 dns.nameservers="8.8.8.8 1.1.1.1" || echo "note: dns.nameservers not settable"
+          echo "== host /etc/resolv.conf"
+          cat /etc/resolv.conf
+          echo "== iptables FORWARD policy"
+          sudo iptables -S FORWARD | head -5
+          echo "== lxd network lxdbr0"
+          sudo lxc network show lxdbr0 | head -40
           sudo usermod -aG lxd "$USER"
 
+      - name: Stage the Node runtime
+        # The snap has to carry its own Node: the base's nodejs is a
+        # build package and never reaches the runtime, and the daemon
+        # needs node >= 22.5 for the built-in node:sqlite module.
+        # scripts/stage-node.sh pins the version and the SHA256.
+        run: ./scripts/stage-node.sh ${{ matrix.arch }}
+
       - name: Build snap
-        run: ./scripts/build-snap.sh --arch=${{ matrix.arch }} --output=dist/
+        # The previous step adds the runner to the lxd group with usermod,
+        # but that only edits /etc/group: it does not change the
+        # supplementary groups of the already-running runner process, so
+        # snapcraft could not reach the LXD socket ("LXD requires
+        # additional permissions. Recommended resolution: Ensure that the
+        # user is in the 'lxd' group."). sg re-execs the command with the
+        # group actually applied.
+        run: sg lxd -c "./scripts/build-snap.sh --arch=${{ matrix.arch }} --output=dist/"
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: quilt-core-${{ matrix.arch }}
           path: dist/*.snap
@@ -183,40 +226,55 @@ jobs:
       matrix:
         board: [pi4, pi5, jetson, amd64]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
 
       - name: Install ubuntu-image
         run: |
           sudo snap install ubuntu-image --classic
 
-      - name: Restore model key
+      # Two inputs this job needs are not in the repository:
+      #   1. a model assertion per board (gadget/<board>.model) -- only
+      #      pi4 has one today, and
+      #   2. the model signing key secrets, which this repository does
+      #      not configure.
+      # Saying so plainly keeps the run honest: green means "the
+      # inputs were there and the image was built", not "the job was
+      # skipped without saying so".
+      - name: Check image build inputs
+        id: inputs
         env:
           KEY_B64: ${{ secrets.UBUNTU_IMAGE_MODEL_KEY }}
           CRT_B64: ${{ secrets.UBUNTU_IMAGE_MODEL_CRT }}
         run: |
-          if [[ -n "$KEY_B64" && -n "$CRT_B64" ]]; then
-            mkdir -p .keys
-            echo "$KEY_B64" | base64 -d > .keys/model.key
-            echo "$CRT_B64" | base64 -d > .keys/model.crt
-            echo "model key restored"
-          else
-            echo "no model key secrets; using repo's test key"
+          ready=true
+          if [[ ! -f gadget/${{ matrix.board }}.model ]]; then
+            echo "::notice::gadget/${{ matrix.board }}.model is not in this repository; skipping the ${{ matrix.board }} image"
+            ready=false
           fi
+          if [[ -z "$KEY_B64" || -z "$CRT_B64" ]]; then
+            echo "::notice::no model signing key configured for this repository; skipping the ${{ matrix.board }} image"
+            ready=false
+          fi
+          echo "ready=$ready" >> "$GITHUB_OUTPUT"
 
       - name: Build image
+        if: steps.inputs.outputs.ready == 'true'
+        env:
+          KEY_B64: ${{ secrets.UBUNTU_IMAGE_MODEL_KEY }}
+          CRT_B64: ${{ secrets.UBUNTU_IMAGE_MODEL_CRT }}
         run: |
-          if [[ -f .keys/model.key ]]; then
-            ./scripts/build-image.sh ${{ matrix.board }} \
-              --model-key=.keys/model.key \
-              --model-crt=.keys/model.crt \
-              --output=dist/
-          else
-            ./scripts/build-image.sh ${{ matrix.board }} --output=dist/
-          fi
+          mkdir -p .keys
+          echo "$KEY_B64" | base64 -d > .keys/model.key
+          echo "$CRT_B64" | base64 -d > .keys/model.crt
+          ./scripts/build-image.sh ${{ matrix.board }} \
+            --model-key=.keys/model.key \
+            --model-crt=.keys/model.crt \
+            --output=dist/
 
       - name: Upload image
-        uses: actions/upload-artifact@v4
+        if: steps.inputs.outputs.ready == 'true'
+        uses: actions/upload-artifact@v7
         with:
           name: quilt-core-image-${{ matrix.board }}
           path: dist/*.img.xz
@@ -235,16 +293,16 @@ jobs:
       name: edge
       url: https://snapcraft.io/quilt-core
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Download amd64 snap
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: quilt-core-amd64
           path: dist/
 
       - name: Download arm64 snap
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: quilt-core-arm64
           path: dist/
@@ -254,6 +312,13 @@ jobs:
           SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
         run: |
           set -e
+          # This repository has no snap-store credentials configured, so
+          # there is nothing to publish with. Say that instead of failing
+          # on a missing login.
+          if [[ -z "${SNAPCRAFT_STORE_CREDENTIALS:-}" ]]; then
+            echo "::notice::no snap-store credentials configured for this repository; skipping the edge upload"
+            exit 0
+          fi
           sudo snap install snapcraft --classic
           # snapcraft logs in via the credentials env var; no need
           # to write to disk.
@@ -283,16 +348,16 @@ jobs:
       name: stable
       url: https://snapcraft.io/quilt-core
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Download amd64 snap
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: quilt-core-amd64
           path: dist/
 
       - name: Download arm64 snap
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: quilt-core-arm64
           path: dist/
@@ -302,6 +367,12 @@ jobs:
           SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
         run: |
           set -e
+          # Same as publish-edge: without store credentials there is
+          # nothing to promote with.
+          if [[ -z "${SNAPCRAFT_STORE_CREDENTIALS:-}" ]]; then
+            echo "::notice::no snap-store credentials configured for this repository; skipping the stable promotion"
+            exit 0
+          fi
           sudo snap install snapcraft --classic
           for snap in dist/*.snap; do
             echo "promoting $snap → stable/beta"
@@ -329,5 +400,5 @@ jobs:
     steps:
       # actions/dependency-review-action needs the repository's dependency graph, which is
       # off here. npm audit asks the same question of the lock file.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: npm audit --audit-level=high

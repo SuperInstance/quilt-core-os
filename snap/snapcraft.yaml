@@ -1,6 +1,35 @@
 name: quilt-core
+# Without a title the linter warns "Metadata field 'title' is missing
+# or empty", and the store listing has nowhere to put the name.
+title: Quilt Core
+# Snapcraft 9.3.0 refuses to package a project with no version field
+# ("Project field 'version' was not set.").  Keep it in step with
+# package.json; scripts/build-snap.sh reads ^version: from this file.
+version: "0.4.0"
 base: core24
 adopt-info: quilt-core
+
+# ---------------------------------------------------------------------------
+# Platforms (the core24+ key; `architectures` is the core22 spelling).
+#
+# Without this block snapcraft 9.3.0 cannot even generate the project for
+# an architecture that differs from the build host -- it aborts with
+#   "Cannot generate a project that builds on amd64 and builds for arm64"
+# (craft_application/services/project.py, raised while looking for a
+# platform whose build-on contains the host arch and whose build-for
+# contains the requested arch).  The CI runner is amd64, so every target is
+# built on amd64 and built for the target architecture.
+# ---------------------------------------------------------------------------
+platforms:
+  amd64:
+    build-on: [amd64]
+    build-for: [amd64]
+  arm64:
+    build-on: [amd64]
+    build-for: [arm64]
+  armhf:
+    build-on: [amd64]
+    build-for: [armhf]
 summary: Quilt edge runtime — immutable, atomic, un-brickable.
 description: |
   Quilt is an edge-AI runtime that turns a Raspberry Pi, Jetson, or
@@ -17,7 +46,13 @@ description: |
   the gadget snap — see https://github.com/SuperInstance/quilt-core-os.
 
 license: Apache-2.0
-icon: src/assets/quilt-core.svg
+# The manifest used to point at src/assets/quilt-core.svg. That path does
+# not exist in this repository (the repo has assets/splash.png, a
+# 2752x1536 splash screen rather than a square icon), and snapcraft
+# refuses to generate the metadata for an icon file it cannot find:
+#   "Failed to generate snap metadata: ... icon ... not found"
+# Artwork is a separate task; until a square icon exists the snap
+# ships without one and snapd falls back to its default icon.
 
 grade: stable
 confinement: strict
@@ -28,6 +63,30 @@ compression: lzo
 # Build-time metadata
 # ---------------------------------------------------------------------------
 parts:
+  # ---------------------------------------------------------------------------
+  # The Node runtime the snap ships.
+  #
+  # The base (core24) offers nodejs 18.19.1 as a *build* package, and a
+  # build package never reaches the runtime -- so the snap was shipping
+  # without a JavaScript runtime at all, and every app in it would have
+  # died with "node: not found".  package.json asks for node >= 22.5.0
+  # because src/state.ts uses the built-in node:sqlite module, so the
+  # snap cannot make do with the base's 18.
+  #
+  # scripts/stage-node.sh downloads the archive for the architecture
+  # being built -- pinned by version and SHA256 -- and unpacks it into
+  # node-runtime/ before the build starts.  This part only stages it.
+  node-runtime:
+    plugin: dump
+    source: node-runtime/
+    organize:
+      '*': opt/node/
+    stage-packages:
+      # node links against libstdc++; the base carries libc and
+      # libgcc_s, but libstdc++ is not guaranteed to be in the base
+      # image, so the snap carries it.
+      - libstdc++6
+
   quilt-core:
     plugin: nil
     source: .
@@ -46,7 +105,13 @@ parts:
       cp -r node_modules $CRAFT_PART_INSTALL/opt/quilt-core/
       cp package.json   $CRAFT_PART_INSTALL/opt/quilt-core/
     stage-packages:
-      - libsqlite3-0
+      # libsqlite3-0 used to be staged here, and the linter said so:
+      #   "library: libsqlite3.so.0: unused library"
+      # Nothing in the snap links it.  The state store uses the built-in
+      # node:sqlite module (Node >= 22.5), which carries SQLite inside
+      # the node binary, and the better-sqlite3 fallback is never built
+      # (npm ci runs with --ignore-scripts), so there is no .node addon
+      # to link against it either.
       - ca-certificates
       - openssl
 
@@ -82,7 +147,16 @@ layout:
 apps:
   quilt-core:
     command: bin/quilt-core
-    command-chain: [bin/hooks-pre]
+    # The app used to declare `command-chain: [bin/hooks-pre]`. No such
+    # file has ever existed in this repository: it was never committed,
+    # and no commit in the history deletes it either -- the only
+    # references to it were in this manifest. Snapcraft 9.3.0 checks the
+    # command-chain paths against the prime directory and refuses to
+    # build:
+    #   "The command-chain item 'bin/hooks-pre' defined in app
+    #    'quilt-core' does not exist or is not executable."
+    # The device-side pre-flight work belongs to the install/configure/
+    # upgrade hooks (snap/hooks/*), which do run on the device.
     daemon: simple
     daemon-scope: system
     restart-condition: on-failure
@@ -118,7 +192,13 @@ apps:
       QUILT_VERSION: $SNAP_VERSION
       QUILT_REVISION: $SNAP_REVISION
 
-  quilt-core.cli:
+  # Snapcraft 9.3.0 validates app names and refuses dots:
+  #   invalid definition of application "quilt-core.cli": cannot have
+  #   "quilt-core.cli" as app name - use letters, digits, and dash as
+  # separator
+  # The dash forms below are the same two commands under names snapd
+  # accepts.
+  quilt-core-cli:
     command: bin/quilt-core
     # The CLI is the same binary but invoked without `daemon` subcommand.
     # Users run `quilt-core status`, `quilt-core init`, etc.
@@ -133,7 +213,7 @@ apps:
       - log-observe
 
   # One-shot helper invoked by the configure hook.
-  quilt-core.configcheck:
+  quilt-core-configcheck:
     command: bin/quilt-core configcheck
     daemon: oneshot
     timer: 1d
@@ -193,15 +273,21 @@ system-usernames:
 # ---------------------------------------------------------------------------
 environment:
   LC_ALL: C.UTF-8
-  PATH: $PATH:$SNAP/bin:$SNAP/usr/bin
+  # opt/node/bin first: the Node the snap ships is the one that runs the
+  # daemon, and it is the one with node:sqlite.
+  PATH: $SNAP/opt/node/bin:$SNAP/bin:$SNAP/usr/bin:$PATH
 
 # ---------------------------------------------------------------------------
 # Assumptions: the gadget snap must provide the kernel + bootloader.
 # These are documented in gadget/{pi4,pi5,jetson}.yaml in this repo.
+#
+# This was written as an `assumptions:` mapping
+# (command-chain: ['bin/hooks-pre'], system-backup: true). snapcraft 9.3.0
+# has no `assumptions` key in snapcraft.yaml and rejects it as an extra
+# input, so the values are kept here as a comment rather than translated
+# into `assumes:`, which would change what the host must support before
+# snapd will install the snap.
 # ---------------------------------------------------------------------------
-assumptions:
-  command-chain: ['bin/hooks-pre']
-  system-backup: true
 
 # ---------------------------------------------------------------------------
 # Slots: expose the unix socket to other snaps (e.g. quilt-fleet
@@ -217,22 +303,20 @@ slots:
 
 # ---------------------------------------------------------------------------
 # Extra metadata that the snap store uses for ranking.
+#
+# snapcraft 9.3.0 has no `keywords` or `license-agreement` key in
+# snapcraft.yaml and rejects both as extra inputs. Store keywords are set
+# in the store listing, not here, and `license:` above already states
+# Apache-2.0. The previous values are kept in this comment:
+#   keywords: [iot, edge, ai, immutable, ubuntu-core, quilt, snap, rollback]
+#   license-agreement: https://www.apache.org/licenses/LICENSE-2.0
 # ---------------------------------------------------------------------------
-keywords:
-  - iot
-  - edge
-  - ai
-  - immutable
-  - ubuntu-core
-  - quilt
-  - snap
-  - rollback
 
-license-agreement: https://www.apache.org/licenses/LICENSE-2.0
+# `contact` must be a string or a list of strings in snapcraft 9.3.0; the
+# old name/email/url mapping is rejected.
 contact:
-  name: SuperInstance
-  email: ops@superinstance.io
-  url: https://superinstance.io
+  - ops@superinstance.io
+  - https://superinstance.io
 website: https://github.com/SuperInstance/quilt-core-os
 source-code: https://github.com/SuperInstance/quilt-core-os
 issues: https://github.com/SuperInstance/quilt-core-os/issues
