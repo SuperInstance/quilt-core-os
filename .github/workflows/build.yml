@@ -161,6 +161,16 @@ jobs:
         run: |
           sudo snap install lxd
           sudo lxd init --auto
+          # The instance needs working DNS before snapcraft can do anything.
+          # LXD's bridge dnsmasq takes its upstream resolvers from the host's
+          # /etc/resolv.conf and drops loopback entries -- and on a GitHub
+          # runner that file points at systemd-resolved's 127.0.0.53 stub, so
+          # the only entry there is dropped.  The instance then comes up with
+          # connectivity but no name resolution, craft-providers times out
+          # waiting for networking (getent hosts snapcraft.io) and reports
+          # "A network related operation failed in a context of no network
+          # access".  Give the bridge real nameservers instead.
+          sudo lxc network set lxdbr0 dns.nameservers 8.8.8.8 1.1.1.1
           sudo usermod -aG lxd "$USER"
 
       - name: Build snap
