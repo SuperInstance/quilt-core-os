@@ -43,7 +43,13 @@ description: |
   the gadget snap — see https://github.com/SuperInstance/quilt-core-os.
 
 license: Apache-2.0
-icon: src/assets/quilt-core.svg
+# The manifest used to point at src/assets/quilt-core.svg. That path does
+# not exist in this repository (the repo has assets/splash.png, a
+# 2752x1536 splash screen rather than a square icon), and snapcraft
+# refuses to generate the metadata for an icon file it cannot find:
+#   "Failed to generate snap metadata: ... icon ... not found"
+# Artwork is a separate task; until a square icon exists the snap
+# ships without one and snapd falls back to its default icon.
 
 grade: stable
 confinement: strict
@@ -108,7 +114,16 @@ layout:
 apps:
   quilt-core:
     command: bin/quilt-core
-    command-chain: [bin/hooks-pre]
+    # The app used to declare `command-chain: [bin/hooks-pre]`. No such
+    # file has ever existed in this repository: it was never committed,
+    # and no commit in the history deletes it either -- the only
+    # references to it were in this manifest. Snapcraft 9.3.0 checks the
+    # command-chain paths against the prime directory and refuses to
+    # build:
+    #   "The command-chain item 'bin/hooks-pre' defined in app
+    #    'quilt-core' does not exist or is not executable."
+    # The device-side pre-flight work belongs to the install/configure/
+    # upgrade hooks (snap/hooks/*), which do run on the device.
     daemon: simple
     daemon-scope: system
     restart-condition: on-failure
