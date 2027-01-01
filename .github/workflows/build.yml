@@ -161,16 +161,28 @@ jobs:
         run: |
           sudo snap install lxd
           sudo lxd init --auto
-          # The instance needs working DNS before snapcraft can do anything.
-          # LXD's bridge dnsmasq takes its upstream resolvers from the host's
-          # /etc/resolv.conf and drops loopback entries -- and on a GitHub
-          # runner that file points at systemd-resolved's 127.0.0.53 stub, so
-          # the only entry there is dropped.  The instance then comes up with
-          # connectivity but no name resolution, craft-providers times out
-          # waiting for networking (getent hosts snapcraft.io) and reports
-          # "A network related operation failed in a context of no network
-          # access".  Give the bridge real nameservers instead.
-          sudo lxc network set lxdbr0 dns.nameservers 8.8.8.8 1.1.1.1
+          # GitHub's runner images ship with Docker, and Docker sets the
+          # FORWARD chain policy to DROP.  LXD's bridge NAT is subject to
+          # that policy, so the instance comes up with no outbound
+          # connectivity: apt-get update inside it fails and craft-providers
+          # reports "A network related operation failed in a context of no
+          # network access" (craft_providers/base.py, NetworkError).
+          # The LXD docs name this exact interaction under "Prevent issues
+          # with LXD and Docker" (howto/network_bridge_firewalld) and the
+          # fix is to accept forwarding again; canonical/action-build#42 is
+          # the upstream report of the same symptom on the same runner
+          # images.
+          sudo iptables -P FORWARD ACCEPT
+          # Best effort: give the bridge explicit upstream resolvers so the
+          # instance does not depend on the runner's resolver list.
+          sudo lxc network set lxdbr0 dns.mode managed || echo "note: dns.mode not settable"
+          sudo lxc network set lxdbr0 dns.nameservers 8.8.8.8 1.1.1.1 || echo "note: dns.nameservers not settable"
+          echo "== host /etc/resolv.conf"
+          cat /etc/resolv.conf
+          echo "== iptables FORWARD policy"
+          sudo iptables -S FORWARD | head -5
+          echo "== lxd network lxdbr0"
+          sudo lxc network show lxdbr0 | head -40
           sudo usermod -aG lxd "$USER"
 
       - name: Build snap
